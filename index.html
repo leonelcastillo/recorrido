@@ -226,8 +226,20 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #miniaturas img,#miniaturas video{width:100%;height:100%;object-fit:cover;pointer-events:none}
 #miniaturas i{position:absolute;right:3px;bottom:3px;width:9px;height:9px;border-radius:50%;background:#ffcc00;border:1px solid #000}
 #miniaturas .mas{display:grid;place-items:center;color:#fff;border:1.5px dashed #ffffff88;background:none}
-#todasPie{padding:2px 14px 0;flex:none}
+#todasPie{display:flex;gap:14px;flex-wrap:wrap;padding:2px 14px 0;flex:none}
 #todasPie button{font-size:13px;color:#53bdeb;padding:4px 0}
+#valEd{display:flex;align-items:center;gap:6px;padding:4px 8px 0;flex:none}
+#btnPartida{flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:#1c2843;border:1px solid #2c3a5c;border-radius:18px;padding:7px 11px;color:#a9b3c7;font-size:13px;text-align:left}
+#btnPartida.on{background:#2b2216;border-color:var(--hl);color:#ffd29a}
+#btnPartida .txt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#btnPartida .clr{width:20px;height:20px;border-radius:50%;background:#ffffff22;color:#fff;display:grid;place-items:center;font-size:14px;line-height:1;flex:none}
+#valMedida{width:118px;flex:none;background:#1c2843;border:1px solid #2c3a5c;border-radius:18px;padding:7px 10px;color:#f2f0ec;font-size:13px;outline:none}
+#valMedida:focus{border-color:var(--hl)}
+.valChip{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;background:rgba(192,104,24,.16);border:1px solid rgba(192,104,24,.38);color:var(--link);border-radius:7px;padding:2px 7px;font-size:11.5px;font-weight:650;margin:3px 3px 3px 4px;max-width:min(254px,66vw);line-height:1.25}
+.valChip b{color:var(--accent)}
+.valChip .med{background:var(--accent);color:var(--onAccent);border-radius:5px;padding:0 5px;font-size:11px;font-weight:700}
+.valBusq{width:calc(100% - 32px);margin:2px 16px 8px;background:var(--campo);border:1px solid var(--line);border-radius:20px;padding:9px 14px;font-size:15px;outline:none}
+.valBusq:focus{border-color:var(--accent)}
 #pieEd{display:flex;align-items:flex-end;gap:6px;padding:6px 6px calc(8px + env(safe-area-inset-bottom));flex:none}
 #pieEd .caja{background:#1c2843;border-color:#2c3a5c}
 #editor textarea{color:#f2f0ec}
@@ -304,7 +316,7 @@ details[open]>summary .flecha{transform:rotate(90deg)}
 #barraRec .sp{flex:1}
 #recListo{background:var(--accent);color:var(--onAccent)!important}
 #editor:not(.recortando) #barraRec{display:none}
-#editor.recortando .topEd,#editor.recortando #miniaturas,#editor.recortando #todasPie,#editor.recortando #pieEd,#editor.recortando #paleta,#editor.recortando #trazos,#editor.recortando #capas{display:none!important}
+#editor.recortando .topEd,#editor.recortando #miniaturas,#editor.recortando #todasPie,#editor.recortando #valEd,#editor.recortando #pieEd,#editor.recortando #paleta,#editor.recortando #trazos,#editor.recortando #capas{display:none!important}
 
 /* Hoja inferior, visor, toast */
 #fondo{position:fixed;inset:0;background:#0008;z-index:34}
@@ -417,7 +429,8 @@ details[open]>summary .flecha{transform:rotate(90deg)}
   <div id="paleta" hidden></div>
   <div id="escribir" hidden><div class="topEd"><span class="sp"></span><button class="boton" id="escListo">Listo</button></div><textarea id="escTexto" rows="3" placeholder="Escribe…"></textarea></div>
   <div id="miniaturas"></div>
-  <div id="todasPie" hidden><button id="btnTodasPie">Usar este comentario en todas</button></div>
+  <div id="todasPie" hidden><button id="btnTodasPie">Usar este comentario en todas</button><button id="btnTodasVal" hidden>Aplicar partida a todas</button></div>
+  <div id="valEd"><button id="btnPartida" type="button"><span class="txt">Contrato / partida (opcional)</span></button><input id="valMedida" type="text" placeholder="Medida / cant." autocomplete="off"></div>
   <div id="pieEd"><div class="caja"><textarea id="pieTexto" rows="1" placeholder="Añade un comentario…"></textarea></div><button class="redondo" id="edEnviar" aria-label="Enviar"></button></div>
 </div>
 <div id="toast" hidden></div>
@@ -579,7 +592,8 @@ async function refrescarPlanos(){
       await kvSet('payload2', nuevo);
       const mismos = JSON.stringify([nuevo.niveles, nuevo.generales]) === JSON.stringify([P.niveles, P.generales]);
       const planNuevo = JSON.stringify(nuevo.plan || null) !== JSON.stringify(P.plan || null);
-      if (mismos){ P = nuevo; if (!$('#inicio').hidden) pintarInicio(); if (planNuevo && P.plan) toast('Llegaron las acciones: pestaña ACCIONES.', 5000); }
+      const contNuevo = JSON.stringify(nuevo.contratos || null) !== JSON.stringify(P.contratos || null);
+      if (mismos){ P = nuevo; if (!$('#inicio').hidden) pintarInicio(); if (planNuevo && P.plan) toast('Llegaron las acciones: pestaña ACCIONES.', 5000); else if (contNuevo && P.contratos) toast('Contratos actualizados.', 3500); }
       else toast('Planos actualizados. Cierra y abre la app para verlos.', 5000);
     }
   } catch(e){}
@@ -690,17 +704,35 @@ function citaHTML(r){
   const mini = o && o.thumb ? `<img src="${url(o.thumb)}" alt="">` : '';
   return `<div class="cita" data-cita="${esc(r.id)}"><div><b>Tú</b><span>${esc(resumen(o || r))}</span></div>${mini}</div>`;
 }
+function valEtiqueta(v){
+  if (!v) return '';
+  const ord = v.orden || 'S/N';
+  const it = v.item ? '#' + v.item + ' ' : '';
+  const nom = (v.partida || v.contratista || 'Adicional').slice(0, 42);
+  return `${ord} · ${it}${nom}`;
+}
+function valBadgeHTML(v){
+  if (!v) return '';
+  const ord = esc(v.orden || 'S/N');
+  const it = v.item ? '#' + esc(v.item) + ' ' : '';
+  const nom = esc((v.partida || v.contratista || 'Adicional').slice(0, 44));
+  const hit = v.hito ? ` · <em>${esc(v.hito.slice(0, 28))}</em>` : '';
+  const med = v.medida ? `<span class="med">${esc(v.medida)}${v.und && !/[a-z%]/i.test(v.medida) ? ' ' + esc(v.und) : ''}</span>` : '';
+  return `<div class="valChip"><b>${ord}</b> ${it}${nom}${hit}${med}</div>`;
+}
 function burbuja(m, cont){
   const h = horaHTML(m), cl = 'b' + (cont?' cont':'') + (selec.has(m.id)?' sel':'');
   const pre = (m.reenviado?`<div class="reenv">${ic('reenviar')}Reenviado</div>`:'') + (m.resp?citaHTML(m.resp):'');
-  if (m.tipo==='texto') return `<div class="${cl}" data-id="${m.id}">${pre}<span class="t">${esc(m.texto)}</span>${h}</div>`;
+  const vch = valBadgeHTML(m.valuacion);
+  if (m.tipo==='texto') return `<div class="${cl}" data-id="${m.id}">${pre}${vch}<span class="t">${esc(m.texto)}</span>${h}</div>`;
   if (m.tipo==='foto' || m.tipo==='video'){
     const med = m.tipo==='foto'
       ? (m.thumb?`<img class="img" src="${url(m.thumb)}" alt="">`:`<div class="img" style="display:grid;place-items:center;color:var(--muted)">${ic('imagen')}</div>`)
       : `<video class="img" src="${url(m.blob)}#t=0.3" preload="metadata" muted playsinline></video><div class="play"><span><svg class="i" viewBox="0 0 24 24">${IC.play}</svg></span></div>`;
-    return `<div class="${cl} media" data-id="${m.id}">${pre}<div class="marco">${med}${m.texto?'':h}</div>${m.texto?`<div class="pie"><span class="t">${esc(m.texto)}</span>${h}</div>`:''}</div>`;
+    const tienePie = !!(m.texto || vch);
+    return `<div class="${cl} media" data-id="${m.id}">${pre}<div class="marco">${med}${tienePie?'':h}</div>${tienePie?`${vch}<div class="pie">${m.texto?`<span class="t">${esc(m.texto)}</span>`:''}${h}</div>`:''}</div>`;
   }
-  if (m.tipo==='audio') return `<div class="${cl}" data-id="${m.id}">${pre}<div class="aud"><button class="pb" data-play="${m.id}"><svg class="i" viewBox="0 0 24 24">${IC.play}</svg></button><div class="barra"><i></i><b></b></div><div class="mic">${ic('mic')}</div></div><div class="aud-pie"><span class="dur">${mmss(m.dur)}</span>${h}</div></div>`;
+  if (m.tipo==='audio') return `<div class="${cl}" data-id="${m.id}">${pre}${vch}<div class="aud"><button class="pb" data-play="${m.id}"><svg class="i" viewBox="0 0 24 24">${IC.play}</svg></button><div class="barra"><i></i><b></b></div><div class="mic">${ic('mic')}</div></div><div class="aud-pie"><span class="dur">${mmss(m.dur)}</span>${h}</div></div>`;
   return '';
 }
 async function pintarMensajes(alFinal, suave){
@@ -800,9 +832,20 @@ $('#sMas').onclick = () => {
   const ms = elegidos(), uno = ms.length === 1 ? ms[0] : null;
   const editable = uno && uno.tipo !== 'audio', conTexto = ms.some(m => m.texto);
   hoja(`${editable?`<button class="op" data-a="editar">${ic('lapiz')}${uno.tipo==='texto'?'Editar':(uno.texto?'Editar comentario':'Agregar comentario')}</button>`:''}
+    <button class="op" data-a="val">${ic('etiqueta')}<div>Asignar partida / medida<small>${uno && uno.valuacion ? esc(valEtiqueta(uno.valuacion)) : 'Para planilla de medición y valuación'}</small></div></button>
     ${conTexto?`<button class="op" data-a="copiar">${ic('copiar')}Copiar texto</button>`:''}
     <button class="op" data-a="mover">${ic('mover')}Mover a otra área</button>`, h => {
     const e = h.querySelector('[data-a=editar]'); if (e) e.onclick = () => { cerrarHoja(); limpiarSel(); editarMsg(uno); };
+    h.querySelector('[data-a=val]').onclick = () => elegirPartida(uno ? uno.valuacion : null, async val => {
+      let med = uno && uno.valuacion ? (uno.valuacion.medida || '') : '';
+      if (val){
+        const r = prompt(`Medida / cantidad${val.und ? ' (' + val.und + ')' : ''} (opcional):`, med);
+        if (r !== null) val = {...val, medida: r.trim() || null};
+      }
+      for (const m of ms){ m.valuacion = val ? {...val} : null; tocar(m); await msgPut(m); }
+      limpiarSel(); await recalcular(); await pintarMensajes(false);
+      toast(val ? 'Partida asignada.' : 'Partida quitada.');
+    });
     const c = h.querySelector('[data-a=copiar]'); if (c) c.onclick = async () => { cerrarHoja(); try { await navigator.clipboard.writeText(ms.filter(m => m.texto).map(m => m.texto).join('\n')); toast('Copiado.'); } catch(e){ toast('No se pudo copiar.'); } limpiarSel(); };
     h.querySelector('[data-a=mover]').onclick = () => elegirArea('Mover a…', abierta, async dest => {
       for (const m of ms){ m.area = dest; tocar(m); await msgPut(m); }
@@ -965,7 +1008,8 @@ function abrirVisor(m){
   $('#vMedio').innerHTML = m.tipo==='video' ? `<video src="${visorUrl}" controls autoplay playsinline></video>` : `<img src="${visorUrl}" alt="">`;
   $('#vTitulo').textContent = AREAS[m.area].nombre;
   $('#vSub').textContent = diaTxt(m.fecha) + ', ' + hora(m.fecha);
-  $('#vPie').hidden = !m.texto; $('#vPie').textContent = m.texto || '';
+  const vtxt = [m.valuacion ? valEtiqueta(m.valuacion) + (m.valuacion.medida ? ' · ' + m.valuacion.medida : '') : '', m.texto || ''].filter(Boolean).join('\n');
+  $('#vPie').hidden = !vtxt; $('#vPie').textContent = vtxt;
   $('#vStar').innerHTML = ic('estrella', m.destacado ? 'style="fill:currentColor"' : '');
   $('#vOrig').hidden = !m.original || m.tipo !== 'foto'; $('#vOrig').classList.remove('on'); visorVerOrig = false;
   $('#visor').hidden = false;
@@ -1069,7 +1113,7 @@ async function exportar(todo){
   for (const m of lista){
     const a = AREAS[m.area]; if (!a) continue;
     const reg = {id:m.id, area:m.area, carpeta:a.carpeta, tipo:m.tipo, fecha:m.fecha, texto:m.texto||null, dur:m.dur||null, tomada:m.tomada||null, original:m.nombre||null,
-      destacado:!!m.destacado, editado:!!m.editado, reenviado:!!m.reenviado, editada:!!m.editada, responde_a:m.resp ? m.resp.id : null, archivo:null};
+      destacado:!!m.destacado, editado:!!m.editado, reenviado:!!m.reenviado, editada:!!m.editada, responde_a:m.resp ? m.resp.id : null, valuacion:m.valuacion||null, archivo:null};
     if (m.blob){
       reg.archivo = `areas/${a.carpeta}/${sello(m.fecha)} ${m.tipo} ${m.id.slice(-4)}.${extension(m)}`;
       if (todo || !m.exportado) entradas.push({nombre:reg.archivo, blob:m.blob});   // lo ya enviado solo manda su cambio, no el archivo otra vez
@@ -1168,7 +1212,7 @@ const FUENTE = 'system-ui, Roboto, "Segoe UI", sans-serif';
 function abrirEditor(files, sinPush){
   files = [...files].filter(f => esVideoArch(f) || (f.type||'').startsWith('image') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name||''));
   if (!files.length) return;
-  const nuevos = files.map(f => ({file:f, orig:f, url:URL.createObjectURL(f), video:esVideoArch(f), trazos:[], capas:[], pie:''}));
+  const nuevos = files.map(f => ({file:f, orig:f, url:URL.createObjectURL(f), video:esVideoArch(f), trazos:[], capas:[], pie:'', val:null, medida:''}));
   if (!$('#editor').hidden){ guardarPie(); ED.items.push(...nuevos); ED.i = ED.items.length - nuevos.length; ED.sel = null; pintarEditor(); return; }
   ED.items = nuevos; ED.i = 0; ED.sel = null; ED.lapiz = false;
   const t = texto.value.trim(); if (t && !editando){ ED.items[0].pie = t; texto.value = ''; ajustarTexto(); }
@@ -1180,8 +1224,135 @@ function limpiarEditor(){
   $('#editor').hidden = true; $('#escribir').hidden = true; $('#medioEd').innerHTML = ''; $('#miniaturas').innerHTML = '';
 }
 function salirEditor(){ limpiarEditor(); saltarPop = true; history.back(); }
-function guardarPie(){ const it = itemEd(); if (it) it.pie = $('#pieTexto').value; }
+function guardarPie(){ const it = itemEd(); if (it){ it.pie = $('#pieTexto').value; it.medida = $('#valMedida').value.trim(); if (it.val) it.val.medida = it.medida || null; } }
 function ajustarPie(){ const t = $('#pieTexto'); t.style.height = '48px'; t.style.height = Math.min(110, t.scrollHeight) + 'px'; }
+
+// ---------- Selector de Contrato -> Partida (valuaciones) ----------
+let ultVal = null;
+function pintarValEd(){
+  const it = itemEd(); if (!it) return;
+  const b = $('#btnPartida'), m = $('#valMedida'), v = it.val;
+  b.classList.toggle('on', !!v);
+  b.innerHTML = v
+    ? `<span class="txt">${esc(valEtiqueta(v))}${v.hito ? ' · ' + esc(v.hito.slice(0, 22)) : ''}</span><span class="clr" role="button" aria-label="Quitar">×</span>`
+    : `<span class="txt">Contrato / partida (opcional)</span>`;
+  const clr = b.querySelector('.clr');
+  if (clr) clr.onclick = e => { e.stopPropagation(); it.val = null; pintarValEd(); };
+  m.value = it.medida || (v && v.medida) || '';
+  m.placeholder = v && v.und ? `Medida (${v.und})` : 'Medida / cant.';
+  $('#btnTodasVal').hidden = !(ED.items.length >= 2 && v);
+}
+function elegirPartida(actual, alElegir){
+  const lista = (P && P.contratos && P.contratos.contratos) || [];
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function pintarContratos(q){
+    const fq = norm(q).trim();
+    let html = `<h3>Contrato y partida</h3><input class="valBusq" id="valBusq" type="search" placeholder="Buscar contratista, OC o partida…" value="${esc(q)}"><div id="valLista">`;
+    if (!fq && ultVal){
+      html += `<button class="op" data-ult="1">${ic('estrella')}<div><b>Última usada</b><small>${esc(valEtiqueta(ultVal))}${ultVal.contratista ? ' · ' + esc(ultVal.contratista) : ''}</small></div></button>`;
+    }
+    if (!fq && actual){
+      html += `<button class="op rojo" data-quitar="1">${ic('cerrar')}<div>Quitar partida asignada</div></button>`;
+    }
+    html += `<button class="op" data-adic="1">${ic('plus')}<div>Sin contrato / Adicional<small>Trabajo sin OC en Odoo todavía</small></div></button>`;
+    if (!lista.length){
+      html += `<p style="margin-top:8px">No hay contratos cargados aún en esta obra. Corre <code>contratos.py</code> y <code>construir.py</code>.</p>`;
+    } else if (fq){
+      // Al buscar: muestra partidas que coincidan directo + contratos que coincidan
+      let hits = 0;
+      for (const c of lista){
+        const matchC = norm(c.orden + ' ' + c.contratista).includes(fq);
+        for (const p of c.partidas){
+          if (matchC || norm(p.nombre).includes(fq)){
+            hits++;
+            html += `<button class="op" data-o="${esc(c.orden)}" data-it="${p.item}"><div class="cuerpo"><span><b>${esc(c.orden)} #${p.item}</b> · ${esc(p.nombre)}</span><small>${esc(c.contratista)} · ${esc(p.und)} · saldo ${p.saldo}/${p.cant}</small></div></button>`;
+          }
+        }
+      }
+      if (!hits) html += `<p style="margin-top:8px">Sin resultados para «${esc(q)}».</p>`;
+    } else {
+      html += `<div class="seccion">Contratos activos (${lista.length})</div>`;
+      for (const c of lista){
+        const pend = c.partidas.filter(p => p.saldo > 1e-4).length;
+        html += `<button class="op" data-ord="${esc(c.orden)}"><div class="cuerpo"><span><b>${esc(c.orden)}</b> · ${esc(c.contratista)}</span><small>${c.partidas.length} partida${c.partidas.length!==1?'s':''} · ${pend} con saldo</small></div></button>`;
+      }
+    }
+    html += `</div>`;
+    hoja(html, h => {
+      const inp = h.querySelector('#valBusq');
+      if (inp){
+        inp.oninput = () => { const v = inp.value; pintarContratos(v); const n = $('#valBusq'); if (n){ n.focus(); n.setSelectionRange(v.length, v.length); } };
+      }
+      const bUlt = h.querySelector('[data-ult]');
+      if (bUlt) bUlt.onclick = () => { cerrarHoja(); alElegir({...ultVal}); };
+      const bQuit = h.querySelector('[data-quitar]');
+      if (bQuit) bQuit.onclick = () => { cerrarHoja(); alElegir(null); };
+      h.querySelector('[data-adic]').onclick = () => {
+        const ct = (prompt('Contratista (opcional):') || '').trim();
+        const pa = (prompt('Descripción del trabajo / partida adicional:') || '').trim();
+        const v = {orden: 'S/N', contratista: ct || 'Adicional', item: 0, partida: pa || 'Trabajo adicional', und: 'UND', hito: null};
+        ultVal = {...v}; cerrarHoja(); alElegir(v);
+      };
+      h.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => {
+        const c = lista.find(x => x.orden === b.dataset.ord);
+        if (c) pintarPartidas(c);
+      });
+      h.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
+        const c = lista.find(x => x.orden === b.dataset.o);
+        const p = c && c.partidas.find(x => x.item === +b.dataset.it);
+        if (c && p) seleccionarPartida(c, p);
+      });
+    });
+  }
+  function pintarPartidas(c){
+    let html = `<h3>${esc(c.orden)} · ${esc(c.contratista)}</h3>
+      <button class="op" data-back="1">${ic('atras')}<div>Volver a contratos</div></button>`;
+    for (const p of c.partidas){
+      const lleno = p.saldo <= 1e-4;
+      html += `<button class="op" data-it="${p.item}" style="${lleno?'opacity:.55':''}"><div class="cuerpo"><span><b>#${p.item}</b> · ${esc(p.nombre)}</span><small>${esc(p.und)} · saldo ${p.saldo} de ${p.cant}${lleno?' (100% valuado)':''}${p.hitos && p.hitos.length ? ' · ' + p.hitos.length + ' hitos' : ''}</small></div></button>`;
+    }
+    hoja(html, h => {
+      h.querySelector('[data-back]').onclick = () => pintarContratos('');
+      h.querySelectorAll('[data-it]').forEach(b => b.onclick = () => {
+        const p = c.partidas.find(x => x.item === +b.dataset.it);
+        if (p) seleccionarPartida(c, p);
+      });
+    });
+  }
+  function seleccionarPartida(c, p){
+    const base = {orden: c.orden, contratista: c.contratista, item: p.item, line_id: p.line_id || null, partida: p.nombre, und: p.und, hito: null};
+    if (p.hitos && p.hitos.length){
+      let html = `<h3>Hito · ${esc(c.orden)} #${p.item}</h3><p>${esc(p.nombre)}</p>
+        <button class="op" data-hi="-1">${ic('lista')}<div>Toda la partida (sin hito específico)</div></button>`;
+      p.hitos.forEach((hi, idx) => {
+        html += `<button class="op" data-hi="${idx}"><div class="cuerpo"><span>${esc(hi.hito)}</span><small>Peso ${Math.round(hi.peso*100)}% · anterior ${Math.round((hi.anterior||0)*100)}%</small></div></button>`;
+      });
+      hoja(html, h => h.querySelectorAll('[data-hi]').forEach(b => b.onclick = () => {
+        const idx = +b.dataset.hi;
+        const v = {...base, hito: idx >= 0 ? p.hitos[idx].hito : null};
+        ultVal = {...v}; cerrarHoja(); alElegir(v);
+      }));
+    } else {
+      ultVal = {...base}; cerrarHoja(); alElegir(base);
+    }
+  }
+  pintarContratos('');
+}
+$('#btnPartida').onclick = () => {
+  const it = itemEd(); if (!it) return;
+  guardarPie();
+  elegirPartida(it.val, v => {
+    it.val = v ? {...v, medida: it.medida || null} : null;
+    pintarValEd();
+  });
+};
+$('#valMedida').oninput = () => { guardarPie(); };
+$('#btnTodasVal').onclick = () => {
+  guardarPie();
+  const it = itemEd(); if (!it || !it.val) return;
+  ED.items.forEach(x => { x.val = {...it.val, medida: x.medida || it.val.medida || null}; });
+  toast(`Partida aplicada a las ${ED.items.length} fotos.`);
+};
 
 function herramientas(){
   const it = itemEd(); if (!it) return;
@@ -1200,6 +1371,7 @@ function pintarEditor(){
   if (it.video) el.onloadedmetadata = ajustarLienzo; else { el.onload = ajustarLienzo; if (el.complete) ajustarLienzo(); }
   $('#pieTexto').value = it.pie; ajustarPie();
   $('#todasPie').hidden = ED.items.length < 2;
+  pintarValEd();
   pintarMiniaturas();
 }
 function ajustarLienzo(){
@@ -1413,6 +1585,8 @@ $('#edEnviar').onclick = async () => {
       if (d.original){ const o = await comprimir(d.original, d.original.name || 'original.jpg'); d.original = o.blob === d.original ? d.original : new File([o.blob], o.nombre, {type:'image/jpeg'}); }
     }
     if (it.pie.trim()) d.texto = it.pie.trim();
+    if (it.val){ d.valuacion = {...it.val, medida: (it.medida || it.val.medida || '').trim() || null}; }
+    else if ((it.medida || '').trim()){ d.texto = [d.texto, 'Medida: ' + it.medida.trim()].filter(Boolean).join('\n'); }
     if (!it.video) d.thumb = await miniatura(d.blob);
     await agregar(area, it.video ? 'video' : 'foto', d);
     URL.revokeObjectURL(it.url);
