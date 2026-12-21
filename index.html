@@ -542,7 +542,7 @@ function prepararAreas(){
     for (const a of n.areas) AREAS[n.id+'-'+a.id] = {id:n.id+'-'+a.id, nivel:n.id, nombre:a.nombre, carpeta:n.cod+' '+a.nombre}; }
   for (const g of P.generales)
     AREAS['gen-'+g.id] = {id:'gen-'+g.id, nivel:'gen', nombre:g.nombre, carpeta:'GEN '+g.nombre.replace(/[\/\\:*?"<>|]/g,'-')};
-  tab = P.niveles[0].id;
+  tab = P.niveles[0] ? P.niveles[0].id : 'gen';
 }
 
 async function recalcular(){
@@ -602,7 +602,7 @@ async function refrescarPlanos(){
 // ---------- Inicio ----------
 function pintarTabs(){
   const ts = [...P.niveles.map(n => [n.id, n.corto || n.nombre]), ['gen','Generales'], ...(P.plan ? [['plan','Acciones']] : [])];
-  if (tab === 'plan' && !P.plan) tab = P.niveles[0].id;
+  if (tab === 'plan' && !P.plan) tab = P.niveles[0] ? P.niveles[0].id : 'gen';
   $('#tabs').innerHTML = ts.map(([k,n]) => `<button data-k="${k}" class="${k===tab?'on':''}">${esc(n)}</button>`).join('');
   $('#tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; if (!$('#chat').hidden) history.back(); else pintarInicio(); $('#scrollInicio').scrollTop = 0; });
 }
@@ -657,7 +657,8 @@ function pintarInicio(){ pintarTabs(); pintarPlano(); pintarLista(); }
 
 // ---------- Chat ----------
 function soltarUrls(){ urls.forEach(u => URL.revokeObjectURL(u)); urls = []; }
-const url = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+const url = b => { if (typeof b === 'string') return b; const u = URL.createObjectURL(b); urls.push(u); return u; };
+const leerDataUrl = b => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(b); });
 
 async function abrirChat(id){
   if ($('#chat').hidden) history.pushState({v:'chat'}, '');
@@ -749,6 +750,14 @@ async function pintarMensajes(alFinal, suave){
   $('#chat').style.minHeight = sc.clientHeight + 'px';   // así el plano siempre puede esconderse arriba
   c.innerHTML = html;
   c.querySelectorAll('.b').forEach(conectarBurbuja);
+  c.querySelectorAll('.b img.img').forEach(img => {
+    img.onerror = async () => {
+      if (img.dataset.fb) return; img.dataset.fb = '1';
+      const id = img.closest('.b')?.dataset.id; const m = MSGS.find(x => x.id === id);
+      const srcBlob = m && (m.thumb instanceof Blob ? m.thumb : m.blob);
+      if (srcBlob) try { img.src = await leerDataUrl(srcBlob); } catch(e){}
+    };
+  });
   if (alFinal) requestAnimationFrame(() => sc.scrollTo({top: sc.scrollHeight, behavior: suave ? 'smooth' : 'auto'})); else sc.scrollTop = arriba;
 }
 function conectarBurbuja(el){
@@ -900,7 +909,7 @@ async function miniatura(blob, max=520){
     const s = Math.min(1, max/Math.max(bm.width, bm.height));
     const c = document.createElement('canvas'); c.width = Math.round(bm.width*s); c.height = Math.round(bm.height*s);
     c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); if (bm.close) bm.close();
-    return await new Promise(ok => c.toBlob(ok, 'image/jpeg', .74));
+    return c.toDataURL('image/jpeg', .72);
   } catch(e){ return null; }
 }
 async function agregarArchivos(files){
@@ -1006,6 +1015,10 @@ function abrirVisor(m){
   visorMsg = m; history.pushState({v:'visor'}, '');
   visorUrl = URL.createObjectURL(m.blob);
   $('#vMedio').innerHTML = m.tipo==='video' ? `<video src="${visorUrl}" controls autoplay playsinline></video>` : `<img src="${visorUrl}" alt="">`;
+  if (m.tipo==='foto' && m.blob){
+    const vimg = $('#vMedio img');
+    if (vimg) vimg.onerror = async () => { if (vimg.dataset.fb) return; vimg.dataset.fb = '1'; try { vimg.src = await leerDataUrl(m.blob); } catch(e){} };
+  }
   $('#vTitulo').textContent = AREAS[m.area].nombre;
   $('#vSub').textContent = diaTxt(m.fecha) + ', ' + hora(m.fecha);
   const vtxt = [m.valuacion ? valEtiqueta(m.valuacion) + (m.valuacion.medida ? ' · ' + m.valuacion.medida : '') : '', m.texto || ''].filter(Boolean).join('\n');
@@ -1060,7 +1073,7 @@ function verDestacados(todos, soloArea){
   if (!ms.length) html += '<p>Todavía no hay. Deja el dedo sobre un mensaje y toca la estrella para marcar lo importante.</p>';
   const us = [];
   for (const m of ms){
-    const mini = m.thumb ? (() => { const u = URL.createObjectURL(m.thumb); us.push(u); return `<img class="mini" src="${u}" alt="">`; })() : `<div class="mini">${ic(m.tipo==='audio'?'mic':m.tipo==='video'?'video':'lapiz')}</div>`;
+    const mini = m.thumb ? (() => { const u = typeof m.thumb === 'string' ? m.thumb : (() => { const o = URL.createObjectURL(m.thumb); us.push(o); return o; })(); return `<img class="mini" src="${u}" alt="">`; })() : `<div class="mini">${ic(m.tipo==='audio'?'mic':m.tipo==='video'?'video':'lapiz')}</div>`;
     html += `<button class="op" data-id="${m.id}" data-area="${m.area}">${mini}<div class="cuerpo"><span>${esc(resumen(m))}</span><small>${esc(AREAS[m.area].nombre)} · ${cuandoCorto(m.fecha)}</small></div></button>`;
   }
   hoja(html, h => h.querySelectorAll('[data-id]').forEach(b => b.onclick = async () => {
@@ -1650,7 +1663,7 @@ let planVista = 'dia', HECHOS = {}, planUrls = [], planFotos = {};
 const hoyISO = () => new Date().toLocaleDateString('en-CA');
 const fdia = iso => new Date(iso + 'T12:00:00').toLocaleDateString('es-VE', {weekday:'short', day:'2-digit', month:'2-digit'});
 const nomPer = id => { const x = P.plan.personas.find(q => q.id === id); return x ? x.nombre : 'Por asignar'; };
-const purl = b => { const u = URL.createObjectURL(b); planUrls.push(u); return u; };
+const purl = b => { if (typeof b === 'string') return b; const u = URL.createObjectURL(b); planUrls.push(u); return u; };
 const actsDe = pid => P.plan.actividades.filter(a => a.responsable === pid || (a.ayudantes || []).includes(pid)).sort((x, y) => x.d0 - y.d0 || x.d1 - y.d1);
 const puntos = l => ['alta','media','baja'].map(p => { const n = l.filter(a => a.prioridad === p && !HECHOS[a.id]).length; return n ? `<span class="pdn"><span class="pd ${p}"></span>${n}</span>` : ''; }).join('');
 async function indexarFotos(){ planFotos = {}; for (const m of await msgsTodos()) if (m.tipo === 'foto' && m.blob) planFotos[m.id.slice(-4)] = m; }
