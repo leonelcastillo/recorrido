@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin señal. Cada obra tiene su propia caché.
 const PREFIJO = 'rec-v490-';
-const VERSION = PREFIJO + '20261221140245';
+const VERSION = PREFIJO + '20261221140924';
 const ARCHIVOS = ['./', 'index.html', 'manifest.webmanifest', 'planos.enc', 'icon-192.png', 'icon-512.png', 'jspdf.umd.min.js'];
 const BASE = new URL('./', self.location).pathname;
 
