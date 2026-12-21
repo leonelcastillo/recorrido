@@ -63,6 +63,16 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .tabs{display:flex;background:var(--headBg);flex:none;overflow-x:auto;scrollbar-width:none;box-shadow:0 2px 6px rgba(0,0,0,.18);position:relative;z-index:5}
 .tabs button{flex:1 0 auto;padding:11px 12px 9px;color:var(--headMuted);font-weight:700;font-size:13.5px;border-bottom:3px solid transparent;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
 .tabs button.on{color:var(--hl);border-color:var(--hl)}
+#barraSes{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 12px;background:#121b30;color:#f2f0ec;border-top:1px solid rgba(255,255,255,.07);border-bottom:1px solid rgba(255,255,255,.08);flex:none}
+#barraSes.editando{background:#3d2b16;border-bottom-color:var(--hl)}
+#btnSes{flex:1;min-width:0;display:flex;align-items:center;gap:7px;text-align:left;padding:3px 0}
+#btnSes .dot{width:8px;height:8px;border-radius:50%;background:#4cc085;flex:none}
+#barraSes.editando #btnSes .dot{background:var(--hl)}
+#btnSes .snom{font-size:13.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#btnSes .sver{font-size:11px;font-weight:700;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.14);color:var(--hl);flex:none}
+#btnSes svg{width:16px;height:16px;color:var(--headMuted);flex:none}
+#btnEnviarRapido{background:var(--accent);color:var(--onAccent);font-size:12px;font-weight:700;padding:6px 11px;border-radius:16px;display:flex;align-items:center;gap:5px;flex:none}
+#btnEnviarRapido svg{width:14px;height:14px}
 .scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
 
 /* Candado */
@@ -370,6 +380,7 @@ details[open]>summary .flecha{transform:rotate(90deg)}
     <button class="ib" id="sFwd" aria-label="Reenviar"></button>
     <button class="ib" id="sMas" aria-label="Más"></button>
   </header>
+  <div id="barraSes"><button id="btnSes" type="button"></button><button id="btnEnviarRapido" type="button"></button></div>
   <nav class="tabs" id="tabs"></nav>
   <div class="scroll" id="scrollInicio">
     <div id="zonaPlano"><div id="planoWrap"></div><div class="leyenda" id="leyenda"></div><div id="genGrid" hidden></div></div>
@@ -507,12 +518,138 @@ const msgsTodos = () => req(st('msgs').getAll());
 let P = null;               // datos descifrados: niveles, áreas
 const AREAS = {};           // id -> {id,nivel,nombre,carpeta}
 const NIVELES = {gen:'Generales'};
-let ESTADOS = {};           // id -> 'sin'|'pend'|'listo'
+let RECS = [], REC_ACTIVO = null;  // recorridos independientes (cada uno con sus fotos y versiones v1, v2...)
+let ESTADOS = {};           // id -> 'sin'|'pend'|'listo' (del recorrido activo)
 let RES = {};               // id -> {n, nuevos, ultimo}
 let tab = null, abierta = null, urls = [];
 let MSGS = [];
 const selec = new Set();    // mensajes seleccionados (toque largo)
 let respondiendo = null, editando = null;
+
+const recDe = m => m.rec || 'inicial';
+const msgsTodosRec = async () => (await msgsTodos()).filter(m => !REC_ACTIVO || recDe(m) === REC_ACTIVO.id);
+const msgsDeRec = async a => (await msgsDe(a)).filter(m => !REC_ACTIVO || recDe(m) === REC_ACTIVO.id);
+async function guardarRecs(){
+  if (REC_ACTIVO) REC_ACTIVO.estados = ESTADOS;
+  await kvSet('recorridos', RECS);
+  await kvSet('recorridoActivo', REC_ACTIVO ? REC_ACTIVO.id : null);
+}
+function nombreSugeridoRec(){
+  const hoy = new Date(), delta = (4 - hoy.getDay() + 7) % 7;
+  const jue = new Date(hoy); jue.setDate(hoy.getDate() + delta);
+  const p = n => String(n).padStart(2, '0');
+  return `Valuación Sem. ${p(jue.getDate())}/${p(jue.getMonth() + 1)}`;
+}
+async function cargarRecorridos(){
+  RECS = (await kvGet('recorridos')) || [];
+  const todos = await msgsTodos();
+  const leg = todos.filter(m => !m.rec || m.rec === 'inicial');
+  if (leg.length && !RECS.some(r => r.id === 'inicial')){
+    const oldEst = (await kvGet('estados')) || {}, oldBor = (await kvGet('borrados')) || [];
+    const exp = leg.some(m => m.exportado);
+    RECS.push({
+      id: 'inicial', nombre: 'Recorrido inicial', creado: leg[0].fecha || new Date().toISOString(),
+      actualizado: leg[leg.length - 1].fecha || new Date().toISOString(),
+      estado: exp && leg.every(m => m.exportado && !m.meta) ? 'enviado' : 'en_curso',
+      version: exp ? 1 : 0, ultimoEnvio: exp ? new Date().toISOString() : null,
+      estados: oldEst, borrados: oldBor,
+    });
+  }
+  if (!RECS.length){
+    const now = new Date().toISOString();
+    RECS.push({
+      id: 'rec-' + Date.now().toString(36), nombre: nombreSugeridoRec(),
+      creado: now, actualizado: now, estado: 'en_curso', version: 0, ultimoEnvio: null,
+      estados: {}, borrados: [],
+    });
+  }
+  const actId = await kvGet('recorridoActivo');
+  REC_ACTIVO = RECS.find(r => r.id === actId) || RECS[0];
+  ESTADOS = REC_ACTIVO.estados || {};
+  await guardarRecs();
+}
+function pintarBarraSes(){
+  if (!REC_ACTIVO) return;
+  const edit = REC_ACTIVO.estado === 'enviado';
+  $('#barraSes').classList.toggle('editando', edit);
+  const verTxt = edit ? `Editando v${REC_ACTIVO.version} → v${REC_ACTIVO.version + 1}` : (REC_ACTIVO.version ? `v${REC_ACTIVO.version}` : 'En curso');
+  $('#btnSes').innerHTML = `<span class="dot"></span><span class="snom">${esc(REC_ACTIVO.nombre)}</span><span class="sver">${esc(verTxt)}</span>${ic('chev', 'style="transform:rotate(90deg)"')}`;
+  const prox = (REC_ACTIVO.version || 0) + 1;
+  $('#btnEnviarRapido').innerHTML = `${ic('subir')} ${edit ? 'Enviar v' + prox : 'Enviar'}`;
+}
+async function cambiarRecorrido(id){
+  const r = RECS.find(x => x.id === id); if (!r) return;
+  if (REC_ACTIVO){ REC_ACTIVO.estados = ESTADOS; }
+  if (!$('#chat').hidden) cerrarChat();
+  REC_ACTIVO = r; ESTADOS = REC_ACTIVO.estados || {};
+  await guardarRecs();
+  await recalcular();
+  pintarBarraSes();
+  pintarInicio();
+}
+async function empezarRecorrido(){
+  cerrarHoja();
+  const sug = nombreSugeridoRec();
+  const nom = (prompt('Nombre del nuevo recorrido:', sug) || '').trim();
+  if (!nom) return;
+  const now = new Date().toISOString();
+  const nuevo = {
+    id: 'rec-' + Date.now().toString(36), nombre: nom,
+    creado: now, actualizado: now, estado: 'en_curso', version: 0, ultimoEnvio: null,
+    estados: {}, borrados: [],
+  };
+  RECS.unshift(nuevo);
+  await cambiarRecorrido(nuevo.id);
+  toast(`Nuevo recorrido: ${nom}`);
+}
+async function abrirGestorRecorridos(){
+  const todos = await msgsTodos();
+  const cuenta = rid => {
+    const ms = todos.filter(m => recDe(m) === rid);
+    const conVal = ms.filter(m => m.valuacion).length;
+    return `${ms.length} msg${ms.length!==1?'s':''}${conVal ? ' · ' + conVal + ' con partida' : ''}`;
+  };
+  const enCurso = RECS.filter(r => r.estado !== 'enviado');
+  const enviados = RECS.filter(r => r.estado === 'enviado');
+  let html = `<h3>Recorridos · ${esc(P.titulo || '')}</h3>
+    <p>Cada recorrido es independiente para que no se mezclen semanas ni valuaciones.</p>
+    <button class="op" data-a="nuevo">${ic('plus')}<div><b>Empezar recorrido nuevo</b><small>Plano limpio en cero (sugerido: ${esc(nombreSugeridoRec())})</small></div></button>`;
+  if (enCurso.length){
+    html += `<div class="seccion">Retomar recorrido (en curso)</div>`;
+    for (const r of enCurso){
+      const act = REC_ACTIVO && r.id === REC_ACTIVO.id;
+      html += `<button class="op" data-open="${esc(r.id)}">${ic('play')}<div><b>${esc(r.nombre)}</b>${act ? ' · <span style="color:var(--accent)">Activo</span>' : ''}<small>${cuenta(r.id)} · ${cuandoCorto(r.actualizado || r.creado)}</small></div></button>`;
+    }
+  }
+  if (enviados.length){
+    html += `<div class="seccion">Editar recorrido enviado (genera nueva versión)</div>`;
+    for (const r of enviados){
+      const act = REC_ACTIVO && r.id === REC_ACTIVO.id;
+      html += `<button class="op" data-open="${esc(r.id)}">${ic('lapiz')}<div><b>${esc(r.nombre)} · v${r.version}</b>${act ? ' · <span style="color:var(--accent)">Editando</span>' : ''}<small>${cuenta(r.id)} · enviado ${cuandoCorto(r.ultimoEnvio || r.actualizado)}</small></div></button>`;
+    }
+  }
+  if (REC_ACTIVO){
+    html += `<div class="seccion">Recorrido actual</div>
+      <button class="op" data-a="renombrar">${ic('etiqueta')}<div>Renombrar «${esc(REC_ACTIVO.nombre)}»</div></button>`;
+  }
+  hoja(html, h => {
+    h.querySelector('[data-a=nuevo]').onclick = empezarRecorrido;
+    h.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => {
+      cerrarHoja();
+      const id = b.dataset.open;
+      await cambiarRecorrido(id);
+      const r = REC_ACTIVO;
+      toast(r.estado === 'enviado' ? `Editando ${r.nombre} (al enviar será v${r.version + 1})` : `Retomando ${r.nombre}`);
+    });
+    const ren = h.querySelector('[data-a=renombrar]');
+    if (ren) ren.onclick = async () => {
+      cerrarHoja();
+      const n = (prompt('Nuevo nombre:', REC_ACTIVO.nombre) || '').trim();
+      if (!n) return;
+      REC_ACTIVO.nombre = n; await guardarRecs(); pintarBarraSes(); toast('Nombre actualizado.');
+    };
+  });
+}
 
 function toast(t, ms=2600){ const e=$('#toast'); e.textContent=t; e.hidden=false; clearTimeout(toast.t); if(ms) toast.t=setTimeout(()=>e.hidden=true, ms); }
 const iniciales = n => { const p = n.replace(/[^\p{L}\p{N} ]/gu,'').split(/\s+/).filter(Boolean); return ((p[0]||'')[0] + ((p[1]||'')[0]||'')).toUpperCase(); };
@@ -547,7 +684,7 @@ function prepararAreas(){
 
 async function recalcular(){
   RES = {}; for (const id in AREAS) RES[id] = {n:0, nuevos:0, ultimo:null};
-  for (const m of await msgsTodos()){
+  for (const m of await msgsTodosRec()){
     const r = RES[m.area]; if (!r) continue;
     r.n++; if (pendiente(m)) r.nuevos++;
     if (!r.ultimo || m.fecha > r.ultimo.fecha) r.ultimo = {tipo:m.tipo, texto:m.texto, dur:m.dur, fecha:m.fecha};
@@ -574,12 +711,13 @@ $('#clave').onkeydown = e => { if (e.key==='Enter') $('#btnAbrir').click(); };
 
 async function arrancar(){
   prepararAreas();
-  ESTADOS = (await kvGet('estados')) || {};
+  await cargarRecorridos();
   await recalcular();
   $('#titulo').textContent = 'Recorrido ' + (P.titulo||'');
   document.title = 'Recorrido ' + (P.titulo||'');
   $('#candado').hidden = true; $('#inicio').hidden = false;
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch(e){}
+  pintarBarraSes();
   pintarInicio();
   refrescarPlanos();
 }
@@ -695,7 +833,7 @@ $('#chatSub').onclick = () => {
   const e = ESTADOS[abierta] || 'sin';
   hoja(`<h3>Estado de ${esc(AREAS[abierta].nombre)}</h3>` + [['sin','Sin revisar','var(--sin)'], ['pend','Con pendientes','var(--pend)'], ['listo','Listo para entregar','var(--listo)']]
     .map(([k, t, c]) => `<button class="op" data-e="${k}"><span style="width:14px;height:14px;border-radius:50%;background:${c};flex:none"></span><div>${t}${k === e ? '<small>Estado actual</small>' : ''}</div></button>`).join(''),
-    h => h.querySelectorAll('[data-e]').forEach(b => b.onclick = async () => { ESTADOS[abierta] = b.dataset.e; await kvSet('estados', ESTADOS); cerrarHoja(); pintarCabecera(); pintarPlano(); }));
+    h => h.querySelectorAll('[data-e]').forEach(b => b.onclick = async () => { ESTADOS[abierta] = b.dataset.e; await guardarRecs(); cerrarHoja(); pintarCabecera(); pintarPlano(); }));
 };
 const ticks = m => (m.exportado && !m.meta) ? `<span class="ok">${ic('doble')}</span>` : ic('check');
 const horaHTML = m => `<span class="hora">${m.destacado?`<span class="st">${ic('estrella')}</span>`:''}${m.editado?'Editado ':''}${hora(m.fecha)} ${ticks(m)}</span>`;
@@ -738,7 +876,7 @@ function burbuja(m, cont){
 }
 async function pintarMensajes(alFinal, suave){
   soltarUrls();
-  MSGS = (await msgsDe(abierta)).sort((a,b) => a.fecha.localeCompare(b.fecha));
+  MSGS = (await msgsDeRec(abierta)).sort((a,b) => a.fecha.localeCompare(b.fecha));
   const c = $('#mensajes'), sc = $('#scrollInicio'), arriba = sc.scrollTop; let html = '', dia = '', prev = null;
   if (!MSGS.length) html = `<div class="vacioChat">Manda aquí fotos, audios y notas de ${esc(AREAS[abierta].nombre)}. Todo queda guardado en este teléfono, aunque no haya señal.</div>`;
   for (const m of MSGS){
@@ -822,14 +960,14 @@ $('#sDel').onclick = async () => {
 };
 async function borrarUno(m){
   if (audId === m.id) pararAudio();
-  if (m.exportado){ const b = (await kvGet('borrados')) || []; b.push(m.id); await kvSet('borrados', b); }
+  if (m.exportado && REC_ACTIVO){ REC_ACTIVO.borrados = REC_ACTIVO.borrados || []; REC_ACTIVO.borrados.push(m.id); await guardarRecs(); }
   await msgDel(m.id);
 }
 $('#sFwd').onclick = () => {
   const ms = elegidos();
   elegirArea('Reenviar a…', null, async dest => {
     for (const m of ms){
-      const c = {...m, id:nuevoId(), area:dest, fecha:new Date().toISOString(), exportado:false, meta:false, reenviado:true, destacado:false, editado:false};
+      const c = {...m, id:nuevoId(), rec:REC_ACTIVO.id, area:dest, fecha:new Date().toISOString(), exportado:false, meta:false, reenviado:true, destacado:false, editado:false};
       delete c.resp; await msgPut(c);
     }
     limpiarSel(); await recalcular();
@@ -896,9 +1034,11 @@ AUD.onended = () => { if (!audEl) return; const m = MSGS.find(x => x.id===audId)
 // ---------- Agregar mensajes ----------
 const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 async function agregar(area, tipo, datos){
-  const m = {id:nuevoId(), area, tipo, fecha:new Date().toISOString(), exportado:false, ...datos};
+  const now = new Date().toISOString();
+  const m = {id:nuevoId(), rec:REC_ACTIVO.id, area, tipo, fecha:now, exportado:false, ...datos};
   if (respondiendo && abierta === area){ m.resp = {id:respondiendo.id, tipo:respondiendo.tipo, texto:respondiendo.texto||null, dur:respondiendo.dur||null}; respondiendo = null; pintarContexto(); }
   await msgPut(m);
+  REC_ACTIVO.actualizado = now; await guardarRecs();
   const r = RES[area]; r.n++; r.nuevos++; r.ultimo = {tipo, texto:m.texto, dur:m.dur, fecha:m.fecha};
   if (abierta === area){ pintarCabecera(); pintarPlano(); await pintarMensajes(true); }
   return m;
@@ -1046,22 +1186,27 @@ window.addEventListener('popstate', () => {
   if (!$('#chat').hidden){ cerrarChat(); return; }
 });
 
-// ---------- Menú principal: destacados y enviar a la PC ----------
+// ---------- Menú principal: recorridos, destacados y enviar a la PC ----------
+$('#btnSes').onclick = abrirGestorRecorridos;
+$('#btnEnviarRapido').onclick = () => exportar();
 $('#btnMenu').onclick = async () => {
-  const todos = await msgsTodos(), nuevos = todos.filter(pendiente).length, estrellas = todos.filter(m => m.destacado).length;
+  const todos = await msgsTodosRec(), cambios = todos.filter(pendiente).length, estrellas = todos.filter(m => m.destacado).length;
+  const proxVer = (REC_ACTIVO?.version || 0) + 1;
   let uso = '';
   try { const e = await navigator.storage.estimate(); uso = `${(e.usage/1048576).toFixed(0)} MB usados en este teléfono`; } catch(e){}
-  hoja(`<button class="op" data-a="star">${ic('estrella')}<div>Mensajes destacados<small>${estrellas} en toda la obra</small></div></button>
-    <h3 style="margin-top:12px">Enviar a la PC</h3><p>Arma un .zip con fotos, audios y notas, ordenados por área, para pasarlo por WhatsApp, Drive o cable.</p>
-    <button class="op" data-a="nuevo">${ic('subir')}<div>Solo lo nuevo<small>${nuevos} mensaje(s) sin enviar · los ya enviados tienen ✓✓ azul</small></div></button>
-    <button class="op" data-a="todo">${ic('disco')}<div>Todo otra vez<small>${todos.length} mensaje(s)</small></div></button>
+  hoja(`<button class="op" data-a="recs">${ic('lista')}<div><b>Recorridos</b><small>Empezar nuevo · Retomar · Editar enviados (${RECS.length})</small></div></button>
+    <button class="op" data-a="nuevoRec">${ic('plus')}<div>Empezar recorrido nuevo<small>Arranca el plano en cero para una nueva semana</small></div></button>
+    <button class="op" data-a="star">${ic('estrella')}<div>Mensajes destacados<small>${estrellas} en «${esc(REC_ACTIVO?.nombre || '')}»</small></div></button>
+    <h3 style="margin-top:12px">Enviar «${esc(REC_ACTIVO?.nombre || '')}»</h3><p>Exporta este recorrido completo como versión <b>v${proxVer}</b> sin mezclar semanas anteriores.</p>
+    <button class="op" data-a="enviar">${ic('subir')}<div>Enviar este recorrido (v${proxVer})<small>${todos.length} mensaje(s)${cambios ? ' · ' + cambios + ' cambio(s) sin enviar' : ''}</small></div></button>
     <div class="seccion">${uso}</div>
     <button class="op" data-a="comprimir">${ic('imagen')}<div>Comprimir fotos guardadas<small>Libera espacio: deja las fotos como las manda WhatsApp</small></div></button>
     <button class="op" data-a="tema">${ic('sol')}<div>Tema: ${{auto:'automático', claro:'claro', oscuro:'oscuro'}[temaActual()]}<small>Toca para cambiar: automático (como el teléfono), claro u oscuro</small></div></button>
     <button class="op" data-a="candado">${ic('candado')}<div>Bloquear<small>Vuelve a pedir la clave (no borra nada)</small></div></button>`, h => {
+    h.querySelector('[data-a=recs]').onclick = abrirGestorRecorridos;
+    h.querySelector('[data-a=nuevoRec]').onclick = empezarRecorrido;
     h.querySelector('[data-a=star]').onclick = () => verDestacados(todos);
-    h.querySelector('[data-a=nuevo]').onclick = () => exportar(false);
-    h.querySelector('[data-a=todo]').onclick = () => exportar(true);
+    h.querySelector('[data-a=enviar]').onclick = () => exportar();
     h.querySelector('[data-a=comprimir]').onclick = comprimirTodas;
     h.querySelector('[data-a=tema]').onclick = () => { const t = TEMAS[(TEMAS.indexOf(temaActual()) + 1) % 3]; try { localStorage.setItem('tema', t); } catch(e){} aplicarTema(t); cerrarHoja(); toast('Tema ' + {auto:'automático (como el teléfono)', claro:'claro', oscuro:'oscuro'}[t] + '.'); };
     h.querySelector('[data-a=candado]').onclick = async () => { await kvSet('payload2', null); await kvSet('clave', null); location.reload(); };
@@ -1115,30 +1260,32 @@ function extension(m){
   const t = (m.blob && m.blob.type) || '';
   return t.includes('jpeg')?'jpg':t.includes('png')?'png':t.includes('mp4')?(m.tipo==='audio'?'m4a':'mp4'):t.includes('webm')?'webm':t.includes('ogg')?'ogg':'bin';
 }
-async function exportar(todo){
+async function exportar(){
   cerrarHoja();
-  const lista = (await msgsTodos()).filter(m => todo || pendiente(m)).sort((a,b) => a.fecha.localeCompare(b.fecha));
-  const borrados = (await kvGet('borrados')) || [];
-  if (!lista.length && !borrados.length){ toast('No hay nada nuevo por enviar.'); return; }
+  const lista = (await msgsTodosRec()).sort((a,b) => a.fecha.localeCompare(b.fecha));
+  const borrados = (REC_ACTIVO && REC_ACTIVO.borrados) || [];
+  if (!lista.length && !borrados.length){ toast('Este recorrido todavía no tiene fotos ni notas.'); return; }
+  const nextVer = (REC_ACTIVO.version || 0) + 1;
   const entradas = [], mensajes = [];
-  const grandes = lista.filter(m => m.tipo === 'foto' && (todo || !m.exportado) && ((m.blob && m.blob.size > 700*1024) || (m.original && m.original.size > 700*1024)));
+  const grandes = lista.filter(m => m.tipo === 'foto' && ((m.blob && m.blob.size > 700*1024) || (m.original && m.original.size > 700*1024)));
   for (let i = 0; i < grandes.length; i++){ toast(`Comprimiendo fotos: ${i + 1} de ${grandes.length}…`, 0); await comprimirMsg(grandes[i]); }
   for (const m of lista){
     const a = AREAS[m.area]; if (!a) continue;
-    const reg = {id:m.id, area:m.area, carpeta:a.carpeta, tipo:m.tipo, fecha:m.fecha, texto:m.texto||null, dur:m.dur||null, tomada:m.tomada||null, original:m.nombre||null,
+    const reg = {id:m.id, rec:REC_ACTIVO.id, area:m.area, carpeta:a.carpeta, tipo:m.tipo, fecha:m.fecha, texto:m.texto||null, dur:m.dur||null, tomada:m.tomada||null, original:m.nombre||null,
       destacado:!!m.destacado, editado:!!m.editado, reenviado:!!m.reenviado, editada:!!m.editada, responde_a:m.resp ? m.resp.id : null, valuacion:m.valuacion||null, archivo:null};
     if (m.blob){
       reg.archivo = `areas/${a.carpeta}/${sello(m.fecha)} ${m.tipo} ${m.id.slice(-4)}.${extension(m)}`;
-      if (todo || !m.exportado) entradas.push({nombre:reg.archivo, blob:m.blob});   // lo ya enviado solo manda su cambio, no el archivo otra vez
+      entradas.push({nombre:reg.archivo, blob:m.blob});
     }
     if (m.original){   // foto con dibujos: también va la original, sin tocar
       const e0 = ((m.original.name||'').match(/\.([a-z0-9]{2,5})$/i) || [0,'jpg'])[1].toLowerCase();
       reg.original_archivo = `areas/${a.carpeta}/originales/${sello(m.fecha)} ${m.tipo} ${m.id.slice(-4)} original.${e0}`;
-      if (todo || !m.exportado) entradas.push({nombre:reg.original_archivo, blob:m.original});
+      entradas.push({nombre:reg.original_archivo, blob:m.original});
     }
     mensajes.push(reg);
   }
-  const json = {origen:'telefono', titulo:P.titulo, exportado:new Date().toISOString(), estados:ESTADOS, borrados,
+  const json = {origen:'telefono', titulo:P.titulo, recorrido_id:REC_ACTIVO.id, recorrido_nombre:REC_ACTIVO.nombre, version:nextVer,
+    exportado:new Date().toISOString(), estados:ESTADOS, borrados,
     plan_hechos: P.plan ? {version: P.plan.version, ids: (await kvGet('planHechos')) || {}} : null,
     plan_asignaciones: P.plan ? {version: P.plan.version, ...((await kvGet('planAsign')) || {ids: {}, personas: []})} : null,
     areas:Object.fromEntries(Object.values(AREAS).map(a => [a.id, {nivel:NIVELES[a.nivel], nombre:a.nombre, carpeta:a.carpeta}])), mensajes};
@@ -1146,20 +1293,26 @@ async function exportar(todo){
   let zip;
   try { zip = await hacerZip(entradas, (i,n) => toast(`Armando el zip: ${i} de ${n}…`, 0)); }
   catch(e){ toast('No pude armar el zip: ' + e.message, 5000); return; }
-  const nombreZip = `recorrido ${(P.titulo||'').trim()} ${sello(new Date())}.zip`.replace(/\s+/g,' ');
+  const nomLimpio = (REC_ACTIVO.nombre || 'recorrido').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9 _-]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 36);
+  const nombreZip = `recorrido ${(P.titulo||'').trim()} - ${nomLimpio} - v${nextVer}.zip`.replace(/\s+/g,' ');
   const file = new File([zip], nombreZip, {type:'application/zip'});
   const mb = (zip.size/1048576).toFixed(1);
   $('#toast').hidden = true;
-  const marcar = async () => { for (const m of lista){ m.exportado = true; m.meta = false; await msgPut(m); } await kvSet('borrados', []); await recalcular(); if (abierta) await pintarMensajes(false); else pintarInicio(); };
+  const marcar = async () => {
+    for (const m of lista){ m.exportado = true; m.meta = false; await msgPut(m); }
+    REC_ACTIVO.version = nextVer; REC_ACTIVO.estado = 'enviado'; REC_ACTIVO.ultimoEnvio = new Date().toISOString(); REC_ACTIVO.borrados = [];
+    await guardarRecs(); await recalcular(); pintarBarraSes();
+    if (abierta) await pintarMensajes(false); else pintarInicio();
+  };
   const puedeCompartir = navigator.canShare && navigator.canShare({files:[file]});
-  hoja(`<h3>Zip listo · ${mb} MB</h3><p>${lista.length} mensaje(s). Pásalo a la PC y dile a Claude "importa el recorrido del teléfono".</p>
-    ${puedeCompartir?`<button class="op" data-a="comp">${ic('subir')}<div>Compartir<small>WhatsApp, Drive, correo…</small></div></button>`:''}
-    <button class="op" data-a="desc">${ic('bajar')}<div>Guardar en Descargas<small>Lo pasas luego por cable o Drive</small></div></button>`, h => {
+  hoja(`<h3>${esc(REC_ACTIVO.nombre)} · v${nextVer} (${mb} MB)</h3><p>${lista.length} mensaje(s) de este recorrido. Mándalo por WhatsApp al bot para generar planillas y valuaciones.</p>
+    ${puedeCompartir?`<button class="op" data-a="comp">${ic('subir')}<div>Compartir por WhatsApp / Drive<small>Se enviará como versión v${nextVer}</small></div></button>`:''}
+    <button class="op" data-a="desc">${ic('bajar')}<div>Guardar en Descargas<small>${esc(nombreZip)}</small></div></button>`, h => {
     const c = h.querySelector('[data-a=comp]');
-    if (c) c.onclick = async () => { try { await navigator.share({files:[file], title:nombreZip}); cerrarHoja(); await marcar(); toast('Enviado. Los mensajes quedan con ✓✓ azul.'); } catch(e){ if (e.name!=='AbortError') toast('No se pudo compartir: ' + e.message, 4000); } };
+    if (c) c.onclick = async () => { try { await navigator.share({files:[file], title:nombreZip}); cerrarHoja(); await marcar(); toast(`Enviado ${REC_ACTIVO.nombre} (v${nextVer}).`); } catch(e){ if (e.name!=='AbortError') toast('No se pudo compartir: ' + e.message, 4000); } };
     h.querySelector('[data-a=desc]').onclick = async () => {
       const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = nombreZip; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000); cerrarHoja(); await marcar(); toast('Guardado en Descargas.');
+      setTimeout(() => URL.revokeObjectURL(u), 60000); cerrarHoja(); await marcar(); toast(`Guardado ${REC_ACTIVO.nombre} (v${nextVer}).`);
     };
   });
 }
@@ -2158,7 +2311,7 @@ $('#btnChatMenu').onclick = () => hoja(`<h3>${esc(AREAS[abierta].nombre)}</h3>
   <button class="op" data-a="star">${ic('estrella')}Destacados de esta área</button>
   <button class="op" data-a="gal">${ic('imagen')}Elegir varias fotos de la galería</button>
   <button class="op" data-a="aud">${ic('audio')}Adjuntar un audio (de WhatsApp o la grabadora)</button>`, h => {
-  h.querySelector('[data-a=star]').onclick = async () => verDestacados(await msgsTodos(), abierta);
+  h.querySelector('[data-a=star]').onclick = async () => verDestacados(await msgsTodosRec(), abierta);
   h.querySelector('[data-a=gal]').onclick = () => { cerrarHoja(); $('#inGal').click(); };
   h.querySelector('[data-a=aud]').onclick = () => { cerrarHoja(); $('#inAud').click(); };
 });
