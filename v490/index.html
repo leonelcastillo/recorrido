@@ -1293,7 +1293,7 @@ async function exportar(){
   let zip;
   try { zip = await hacerZip(entradas, (i,n) => toast(`Armando el zip: ${i} de ${n}…`, 0)); }
   catch(e){ toast('No pude armar el zip: ' + e.message, 5000); return; }
-  const nomLimpio = (REC_ACTIVO.nombre || 'recorrido').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9 _-]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 36);
+  const nomLimpio = (REC_ACTIVO.nombre || 'recorrido').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\./g, ' ').replace(/[^a-zA-Z0-9 _-]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 36);
   const nombreZip = `recorrido ${(P.titulo||'').trim()} - ${nomLimpio} - v${nextVer}.zip`.replace(/\s+/g,' ');
   const file = new File([zip], nombreZip, {type:'application/zip'});
   const mb = (zip.size/1048576).toFixed(1);
@@ -1304,16 +1304,28 @@ async function exportar(){
     await guardarRecs(); await recalcular(); pintarBarraSes();
     if (abierta) await pintarMensajes(false); else pintarInicio();
   };
+  const descargarZip = async (msg) => {
+    const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = nombreZip; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000); cerrarHoja(); await marcar();
+    toast(msg || `Guardado ${REC_ACTIVO.nombre} (v${nextVer}) en Descargas.`, 5000);
+  };
   const puedeCompartir = navigator.canShare && navigator.canShare({files:[file]});
   hoja(`<h3>${esc(REC_ACTIVO.nombre)} · v${nextVer} (${mb} MB)</h3><p>${lista.length} mensaje(s) de este recorrido. Mándalo por WhatsApp al bot para generar planillas y valuaciones.</p>
     ${puedeCompartir?`<button class="op" data-a="comp">${ic('subir')}<div>Compartir por WhatsApp / Drive<small>Se enviará como versión v${nextVer}</small></div></button>`:''}
     <button class="op" data-a="desc">${ic('bajar')}<div>Guardar en Descargas<small>${esc(nombreZip)}</small></div></button>`, h => {
     const c = h.querySelector('[data-a=comp]');
-    if (c) c.onclick = async () => { try { await navigator.share({files:[file], title:nombreZip}); cerrarHoja(); await marcar(); toast(`Enviado ${REC_ACTIVO.nombre} (v${nextVer}).`); } catch(e){ if (e.name!=='AbortError') toast('No se pudo compartir: ' + e.message, 4000); } };
-    h.querySelector('[data-a=desc]').onclick = async () => {
-      const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = nombreZip; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000); cerrarHoja(); await marcar(); toast(`Guardado ${REC_ACTIVO.nombre} (v${nextVer}).`);
+    if (c) c.onclick = async () => {
+      try { await navigator.share({files:[file], title:nombreZip}); cerrarHoja(); await marcar(); toast(`Enviado ${REC_ACTIVO.nombre} (v${nextVer}).`); }
+      catch(e){
+        if (e.name === 'AbortError') return;
+        if (e.name === 'NotAllowedError' || /permission/i.test(e.message || '')){
+          await descargarZip(`Guardado en Descargas (Chrome Android bloquea compartir .zip directo). En WhatsApp adjúntalo con 📎 → Documento.`);
+        } else {
+          toast('No se pudo compartir: ' + e.message, 4000);
+        }
+      }
     };
+    h.querySelector('[data-a=desc]').onclick = () => descargarZip();
   });
 }
 
